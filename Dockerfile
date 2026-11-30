@@ -1,6 +1,29 @@
-FROM alpine:3.8
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
+ARG TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd ./cmd
+COPY pkg ./pkg
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -o /out/skbn cmd/skbn.go
+
+FROM alpine:3.23 AS skbn-backup-tool
+ARG KUBECTL_VERSION=v1.35.11
+ARG KUBECTL_SHA256=eeddea383a302f9a633a292af1d886054c7cf152fb407f827f12bfe286dc46d6
+RUN apk --no-cache add ca-certificates redis coreutils curl \
+    && curl -fsSL --retry 3 -o /usr/bin/kubectl https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl \
+    && echo "${KUBECTL_SHA256}  /usr/bin/kubectl" | sha256sum -c - \
+    && chmod +x /usr/bin/kubectl \
+    && addgroup -g 1001 -S skbn \
+    && adduser -u 1001 -D -S -G skbn skbn
+COPY --from=builder /out/skbn /usr/local/bin/skbn
+USER skbn
+WORKDIR /home/skbn
+CMD ["skbn"]
+
+FROM alpine:3.23
 RUN apk --no-cache add ca-certificates
-COPY bin/skbn /usr/local/bin/skbn
+COPY --from=builder /out/skbn /usr/local/bin/skbn
 RUN addgroup -g 1001 -S skbn \
     && adduser -u 1001 -D -S -G skbn skbn
 USER skbn
