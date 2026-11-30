@@ -1,0 +1,28 @@
+name: skbn-backup-tool Image Build
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [Dockerfile, go.mod, go.sum, cmd/**, pkg/**, .github/workflows/build_backup_tool.yaml]
+jobs:
+  build:
+    runs-on: ubuntu-latest  # public repo: GitHub-hosted by design (org runner group excludes public repos)
+    timeout-minutes: 15
+    env:
+      IMAGE: us-docker.pkg.dev/plaidcloud-build/us-plaidcloud/skbn-backup-tool
+      VERSION: 1.1.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build --target skbn-backup-tool -t $IMAGE:$VERSION .
+      - name: Smoke
+        run: |
+          for c in "skbn --help" "redis-cli --version" "kubectl version --client" "curl --version" "date --version" "sh -c true"; do
+            docker run --rm $IMAGE:$VERSION $c >/dev/null
+          done
+      - name: Push
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+        run: |
+          printenv GCR_JSON_KEY | docker login -u _json_key --password-stdin https://us-docker.pkg.dev
+          docker push $IMAGE:$VERSION
+        env:
+          GCR_JSON_KEY: ${{ secrets.GCR_JSON_KEY }}
