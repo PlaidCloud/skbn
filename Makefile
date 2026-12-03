@@ -23,7 +23,7 @@ build: fmt vet
 # Build skbn docker image
 docker: fmt vet
 	# cp bin/skbn skbn
-	docker build -t gcr.io/plaidcloud-build/skbn:latest -t gcr.io/plaidcloud-build/skbn:$(GIT_BRANCH)-$(DOCKER_TAG) .
+	docker build --build-arg GIT_TAG=$(GIT_TAG) --build-arg GIT_COMMIT=$(GIT_COMMIT) -t gcr.io/plaidcloud-build/skbn:latest -t gcr.io/plaidcloud-build/skbn:$(GIT_BRANCH)-$(DOCKER_TAG) .
 	# rm skbn
 
 
