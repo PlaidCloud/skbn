@@ -119,7 +119,8 @@ func DownloadFromGcs(ctx context.Context, iClient interface{}, path string, writ
 	return nil
 }
 
-// UploadToGCS uploads a single file to GCS
+// UploadToGcs uploads a single file to GCS. It does not retry: reader cannot be
+// rewound, so a retry after a partial copy would commit a truncated object.
 func UploadToGcs(ctx context.Context, iClient interface{}, toPath, fromPath string, reader io.Reader) error {
 	client := iClient.(*storage.Client)
 	pSplit := strings.Split(toPath, "/")
@@ -132,36 +133,18 @@ func UploadToGcs(ctx context.Context, iClient interface{}, toPath, fromPath stri
 	}
 	bucketName, gcsPath := initGcsVariables(pSplit)
 
-	attempts := 3
-	attempt := 0
-	for attempt < attempts {
-		attempt++
-
-		err := func() error {
-			writer := client.Bucket(bucketName).Object(gcsPath).NewWriter(ctx)
-			defer func() {
-				if err := writer.Close(); err != nil {
-					log.Println("Error in writer.Close()", err)
-				}
-			}()
-			_, err := io.Copy(writer, reader)
-			if err != nil { // error other than EOF occurred
-				return err
-			}
-			return nil
-		}()
-
-		if err != nil {
-			if attempt == attempts {
-				return err
-			}
-			utils.Sleep(attempt)
-			continue
+	writer := client.Bucket(bucketName).Object(gcsPath).NewWriter(ctx)
+	_, err := io.Copy(writer, reader)
+	closeErr := writer.Close()
+	if err != nil {
+		if closeErr != nil {
+			log.Println("Error in writer.Close()", closeErr)
 		}
-		return nil
+		return fmt.Errorf("copying to GCS %s/%s: %w", bucketName, gcsPath, err)
 	}
-
-	log.Println("Could not upload file to GCS at", toPath)
+	if closeErr != nil {
+		return fmt.Errorf("closing GCS writer for %s/%s: %w", bucketName, gcsPath, closeErr)
+	}
 	return nil
 }
 
